@@ -6,6 +6,7 @@ A self-hosted weekly budget tracker with a transaction list and spending dashboa
 
 - Weekly spending dashboard with category breakdown and transaction history
 - Add, edit, and delete transactions
+- Description suggestions based on saved transactions, while still allowing new descriptions
 - Configurable weekly budget, categories, timezone, currency symbol, and app title
 - SQLite database stored separately from the container
 - Responsive layout and system-aware dark mode

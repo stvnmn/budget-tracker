@@ -78,6 +78,29 @@ class SettingsTests(unittest.TestCase):
         })
         self.assertIn(b"Updated lunch", self.client.get("/tracker").data)
 
+    def test_description_suggestions_use_saved_history_and_allow_new_entries(self):
+        with budget.get_db() as conn:
+            conn.executemany(
+                "INSERT INTO transactions (date, description, category, amount, year_week) "
+                "VALUES (?, ?, ?, ?, ?)",
+                [
+                    ("2025-01-01 12:00:00", 'Old "purchase" & more', "Food", 10, "2025-W01"),
+                    ("2025-01-02 12:00:00", 'Old "purchase" & more', "Food", 10, "2025-W01"),
+                    ("2025-01-03 12:00:00", "   ", "Food", 10, "2025-W01"),
+                ],
+            )
+
+        page = self.client.get("/tracker").get_data(as_text=True)
+        self.assertIn('list="description-suggestions"', page)
+        self.assertEqual(page.count('<option value="Old &#34;purchase&#34; &amp; more">'), 1)
+        self.assertNotIn('<option value="   ">', page)
+        response = self.client.post("/tracker", data={
+            "description": "A new description", "category": "Food", "amount": "10",
+        })
+        self.assertEqual(response.status_code, 302)
+        page = self.client.get("/tracker").get_data(as_text=True)
+        self.assertIn('<option value="A new description">', page)
+
     def test_invalid_input_does_not_change_saved_settings(self):
         for limit, categories, symbol in [
             ("0", "Home", "$"),

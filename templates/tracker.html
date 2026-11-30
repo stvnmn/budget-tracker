@@ -42,9 +42,15 @@
 
     <form method="POST" action="{{ url_for('tracker') }}">
       <div class="form-field">
-        <label class="form-label">Description</label>
-        <input class="form-input" type="text" name="description"
+        <label class="form-label" for="description">Description</label>
+        <input class="form-input" type="text" id="description" name="description"
+               list="description-suggestions"
                placeholder="e.g. Costco run" required autofocus>
+        <datalist id="description-suggestions">
+          {% for description in descriptions %}
+          <option value="{{ description }}">
+          {% endfor %}
+        </datalist>
       </div>
 
       <div class="form-field">

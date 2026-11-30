@@ -387,9 +387,15 @@ def tracker():
     budget_available, days_to_end    = get_weekly_summary()
     last_week_total,  last_week_diff = get_last_week_summary()
     rows = get_current_week_rows()
+    with get_db() as conn:
+        descriptions = [row["description"] for row in conn.execute(
+            "SELECT DISTINCT description FROM transactions "
+            "WHERE TRIM(description) != '' ORDER BY description COLLATE NOCASE"
+        )]
 
     return render_template("tracker.html",
         data             = rows,
+        descriptions     = descriptions,
         categories       = get_settings()["categories"],
         budget_available = budget_available,
         days_to_end      = days_to_end,
