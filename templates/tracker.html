@@ -80,8 +80,8 @@
       </div>
 
       {% if data %}
-      <div class="table-wrap">
-        <table>
+      <div class="table-wrap tracker-table-wrap">
+        <table class="tracker-table">
           <thead>
             <tr>
               <th>#</th>
@@ -97,27 +97,31 @@
             {% for row in data %}
             <tr class="{% if row['weekly_total'] > weekly_limit %}over-limit{% endif %}">
               <td class="text-muted" style="font-size:12px;">{{ loop.index }}</td>
-              <td class="text-mono" style="font-size:12px; color:var(--text-secondary);">
+              <td data-label="Date" class="text-mono" style="font-size:12px; color:var(--text-secondary);">
                 {{ row['date'][:16] }}
               </td>
-              <td>{{ row['description'] }}</td>
-              <td>
+              <td data-label="Description">{{ row['description'] }}</td>
+              <td data-label="Category">
                 <span class="cat-badge" style="--category-badge-bg:{{ row['category_badge_background'] }}; --category-badge-text:{{ row['category_badge_color'] }}; --category-badge-dark-bg:{{ row['category_dark_badge_background'] }}; --category-badge-dark-text:{{ row['category_dark_badge_color'] }};">
                   {{ row['category'] }}
                 </span>
               </td>
-              <td class="amount-cell">{{ currency_symbol }}{{ "{:.2f}".format(row['amount']) }}</td>
-              <td class="total-cell">
-                {{ currency_symbol }}{{ "{:.2f}".format(row['weekly_total']) }}
-                {% if row['weekly_total'] > weekly_limit %}
-                  <span style="color:var(--red); font-size:11px; margin-left:4px;">⚠ over</span>
-                {% endif %}
+              <td data-label="Amount" class="amount-cell">{{ currency_symbol }}{{ "{:.2f}".format(row['amount']) }}</td>
+              <td data-label="Week Total" class="total-cell">
+                <span>
+                  {{ currency_symbol }}{{ "{:.2f}".format(row['weekly_total']) }}
+                  {% if row['weekly_total'] > weekly_limit %}
+                    <span style="color:var(--red); font-size:11px; margin-left:4px;">⚠ over</span>
+                  {% endif %}
+                </span>
               </td>
-              <td style="white-space:nowrap;">
-                <a class="btn-edit" href="{{ url_for('edit', row_id=row['id']) }}">✎ Edit</a>
-                <a class="btn-delete"
-                   href="{{ url_for('delete', row_id=row['id']) }}"
-                   onclick="return confirm('Delete &quot;{{ row['description'] }}&quot;?')">✕ Del</a>
+              <td data-label="Actions">
+                <div class="transaction-actions">
+                  <a class="btn-edit" href="{{ url_for('edit', row_id=row['id']) }}">✎ Edit</a>
+                  <a class="btn-delete"
+                     href="{{ url_for('delete', row_id=row['id']) }}"
+                     onclick="return confirm('Delete &quot;{{ row['description'] }}&quot;?')">✕ Del</a>
+                </div>
               </td>
             </tr>
             {% endfor %}

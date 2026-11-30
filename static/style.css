@@ -508,9 +508,15 @@ tbody tr.over-limit:hover { background: #fee8e8; }
 
 .tracker-layout {
   display: grid;
-  grid-template-columns: 340px 1fr;
+  grid-template-columns: 340px minmax(0, 1fr);
   gap: 24px;
   align-items: start;
+}
+
+.tracker-layout > div { min-width: 0; }
+
+.tracker-table td[data-label="Description"] {
+  overflow-wrap: anywhere;
 }
 
 /* Add transaction form */
@@ -642,6 +648,12 @@ tbody tr.over-limit:hover { background: #fee8e8; }
 .strip-sub { font-size: 12px; color: var(--text-muted); margin-top: 3px; }
 
 /* Action buttons */
+.transaction-actions {
+  display: flex;
+  white-space: nowrap;
+  gap: 4px;
+}
+
 .btn-edit {
   display: inline-flex; align-items: center; gap: 4px;
   padding: 5px 11px;
@@ -788,6 +800,38 @@ tbody tr.over-limit:hover { background: #fee8e8; }
   .page-content { padding: 20px 16px 40px; }
   .header-inner { padding: 0 16px; }
   .kpi-grid { grid-template-columns: 1fr 1fr; }
+
+  .tracker-table-wrap { overflow: visible; }
+  .tracker-table, .tracker-table tbody { display: block; }
+  .tracker-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .tracker-table tbody tr { display: block; padding: 8px 0; }
+  .tracker-table tbody td {
+    display: grid;
+    grid-template-columns: 90px minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    padding: 5px 12px;
+    overflow-wrap: anywhere;
+  }
+  .tracker-table tbody td:first-child { display: none; }
+  .tracker-table tbody td::before {
+    content: attr(data-label);
+    color: var(--text-secondary);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .tracker-table .cat-badge { justify-self: start; max-width: 100%; }
+  .tracker-table .transaction-actions { flex-wrap: wrap; white-space: normal; }
+  .tracker-table .btn-edit, .tracker-table .btn-delete { min-height: 44px; }
 }
 
 @media (max-width: 480px) {
@@ -796,12 +840,6 @@ tbody tr.over-limit:hover { background: #fee8e8; }
   .brand-name { display: none; }
   .nav-btn { padding: 7px 14px; font-size: 12.5px; }
 
-  table thead th:nth-child(1),
-  table thead th:nth-child(6),
-  table thead th:nth-child(7) { display: none; }
-  table tbody td:nth-child(1),
-  table tbody td:nth-child(6),
-  table tbody td:nth-child(7) { display: none; }
 }
 
 /* ── Dark mode ───────────────────────────────────────────────── */
