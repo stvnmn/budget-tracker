@@ -122,6 +122,16 @@ class SettingsTests(unittest.TestCase):
                     self.assertEqual(budget.get_settings()["categories"], ["Food", "Travel"])
                     self.assertEqual(budget.get_settings()["currency_symbol"], "£")
 
+    def test_invalid_settings_preserve_category_edits_for_retry(self):
+        response = self.client.post("/settings", data={
+            "weekly_limit": "0", "categories": 'Home & Garden\nDining',
+            "currency_symbol": "$",
+        })
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(b"Home &amp; Garden\nDining", response.data)
+        self.assertIn(b'id="category-manager" hidden', response.data)
+        self.assertIn(b'src="/static/settings.js"', response.data)
+
     def test_defaults_without_legacy_environment(self):
         budget.DB_PATH = os.path.join(self.directory.name, "defaults.db")
         with patch.dict(os.environ, {}, clear=True):

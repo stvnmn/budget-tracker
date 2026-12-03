@@ -20,10 +20,25 @@
                value="{{ values.weekly_limit }}" min="0.01" step="0.01" required>
       </div>
       <div class="edit-field">
-        <label class="edit-label" for="categories">Categories</label>
+        <label class="edit-label" for="categories" id="categories-label">Categories</label>
         <textarea class="edit-input settings-categories" id="categories" name="categories"
                   rows="5" required>{{ values.categories }}</textarea>
-        <p class="settings-help">One category per line. Removing a category does not change existing transactions.</p>
+        <div id="category-manager" hidden>
+          <ul class="category-list" id="category-list" aria-label="Categories"></ul>
+          <p class="category-empty" id="category-empty" hidden>No categories yet.</p>
+          <button type="button" class="category-add" id="category-add">＋ Add Category</button>
+          <div class="category-editor" id="category-editor" hidden>
+            <label class="edit-label" for="category-name">Category name</label>
+            <input class="edit-input" id="category-name" type="text">
+            <div class="category-editor-actions">
+              <button type="button" class="btn-edit" id="category-apply">Save Category</button>
+              <button type="button" class="btn-back" id="category-cancel">Cancel</button>
+            </div>
+          </div>
+          <p class="settings-errors category-error" id="category-error" role="alert" hidden></p>
+        </div>
+        <p class="settings-help">Changes are saved with Save Settings. Removing or renaming a category does not change existing transactions.</p>
+        <noscript><p class="settings-help">Enter one category per line.</p></noscript>
       </div>
       <div class="edit-field">
         <label class="edit-label" for="currency-symbol">Currency symbol</label>
@@ -37,4 +52,5 @@
     </form>
   </div>
 </div>
+<script src="{{ url_for('static', filename='settings.js') }}" defer></script>
 {% endblock %}

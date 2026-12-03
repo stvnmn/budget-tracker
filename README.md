@@ -32,7 +32,7 @@ The Compose setup stores the database at `/DATA/AppData/budget_app/data/budget.d
 
 ## Configuration
 
-Open **Settings** in the app to change the weekly limit, categories, and currency symbol. Settings are saved in the SQLite database and persist across container restarts and updates. Enter one category per line; removing or renaming a category does not change existing transactions. Historical transactions remain visible and retain their original category.
+Open **Settings** in the app to change the weekly limit, categories, and currency symbol. Use the category buttons to add, edit, or delete categories, then select **Save Settings** to apply your changes. Settings are saved in the SQLite database and persist across container restarts and updates. Removing or renaming a category does not change existing transactions. Historical transactions remain visible and retain their original category.
 
 The weekly limit applies to all displayed weeks, including historical weeks. The currency symbol is for display only; changing it does not convert amounts.
 
