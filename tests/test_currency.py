@@ -1,6 +1,7 @@
 import importlib
 import json
 import os
+import re
 import sqlite3
 import tempfile
 import unittest
@@ -173,6 +174,16 @@ class CurrencyTests(unittest.TestCase):
 
         self.client.post("/settings", data={**form, "currencies": ""})
         self.assertNotIn('id="currency"', self.client.get("/tracker").get_data(as_text=True))
+
+    def test_settings_currency_list_markup(self):
+        page = self.client.get("/settings").get_data(as_text=True)
+        # The plain comma-separated box stays as the no-JavaScript fallback and carries the value.
+        self.assertIn('name="currencies"\n               value="USD, JPY, IDR"', page)
+        self.assertIn('<div id="currency-manager" hidden>', page)
+        # Suggestions cover every currency the app can format and convert.
+        options = re.findall(r'<option value="([A-Z]{3})" label="([^"]+)"></option>', page)
+        self.assertEqual({code for code, _ in options}, set(budget.CURRENCY_FORMATS))
+        self.assertIn(("JPY", "Japanese Yen"), options)
 
     def test_settings_skip_rate_service_for_unchanged_currencies(self):
         self.service.down = True
