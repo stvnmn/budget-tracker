@@ -70,10 +70,26 @@
                autocapitalize="characters">
         <p class="settings-help">3-letter codes separated by commas. They appear in the currency list on Data Entry. Amounts are converted at that day's exchange rate when you save.</p>
       </div>
+      <div class="edit-field">
+        <span class="edit-label">Accounts</span>
+        <input type="hidden" name="allow_registration" value="0">
+        <label class="settings-toggle">
+          <input type="checkbox" name="allow_registration" value="1"
+                 {% if values.allow_registration %}checked{% endif %}>
+          Allow new accounts
+        </label>
+        <p class="settings-help">Turn this off once everyone has an account. Anyone who can open this app can create an account and see all spending while it's on. Existing accounts can still log in.</p>
+      </div>
       <div class="edit-actions">
         <button type="submit" class="btn-save">Save Settings</button>
       </div>
     </form>
+
+    <div class="settings-section">
+      <h3 class="edit-label">Your data</h3>
+      <a class="btn-back settings-download" href="{{ url_for('export_csv') }}" download>⤓ Download transactions (CSV)</a>
+      <p class="settings-help">Every transaction{% if transaction_count %} ({{ transaction_count }}){% endif %}, with amounts in {{ base_currency }} plus the original currency and rate for converted ones. Opens in Excel, Numbers or Google Sheets. Good for keeping a backup.</p>
+    </div>
   </div>
 </div>
 <script src="{{ url_for('static', filename='settings.js') }}" defer></script>

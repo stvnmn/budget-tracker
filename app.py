@@ -2,8 +2,10 @@
 Budget App — combined Tracker + Dashboard
 Single Flask process, SQLite storage, no pandas dependency.
 """
-from flask import Flask, g, render_template, request, redirect, session, url_for
+from flask import Flask, Response, g, render_template, request, redirect, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
+import csv
+import io
 import json
 import math
 import re
@@ -231,6 +233,8 @@ def init_db():
         for name in ("base_currency", "currencies"):
             if name not in settings_columns:
                 conn.execute(f"ALTER TABLE settings ADD COLUMN {name} TEXT")
+        if "allow_registration" not in settings_columns:
+            conn.execute("ALTER TABLE settings ADD COLUMN allow_registration INTEGER NOT NULL DEFAULT 1")
         row = conn.execute(
             "SELECT base_currency, currencies, currency_symbol FROM settings WHERE id=1"
         ).fetchone()
@@ -267,8 +271,17 @@ def get_settings():
             "categories": json.loads(row["categories"]),
             "base_currency": row["base_currency"],
             "currencies": json.loads(row["currencies"]),
+            "allow_registration": bool(row["allow_registration"]),
         }
     return g.budget_settings
+
+
+def registration_open():
+    """New accounts can be created if Settings allows it, or if nobody can log in yet."""
+    if get_settings()["allow_registration"]:
+        return True
+    with get_db() as conn:
+        return conn.execute("SELECT 1 FROM users LIMIT 1").fetchone() is None
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -351,6 +364,11 @@ class EntryError(Exception):
     def __init__(self, message, needs_rate=False):
         super().__init__(message)
         self.needs_rate = needs_rate
+
+
+def check_category(form, allowed_categories):
+    if form.get("category", "") not in allowed_categories:
+        raise EntryError("Choose a category from the list.")
 
 
 def amount_fields(form, allowed_currencies, saved_currency=None, saved_rate=None):
@@ -669,14 +687,16 @@ def login():
             start_session(row["id"])
             return redirect(safe_next(next_url))
         error = "Incorrect username or password."
-    return render_template("login.html", username=username, error=error,
-                           next_url=next_url), 401 if error else 200
+    return render_template("login.html", username=username, error=error, next_url=next_url,
+                           registration_open=registration_open()), 401 if error else 200
 
 
 @app.route("/register", methods=["GET", "POST"])
 def register():
     if g.user is not None:
         return redirect(url_for("dashboard"))
+    if not registration_open():
+        return render_template("register.html", closed=True), 403
     username = ""
     errors = []
     if request.method == "POST":
@@ -723,6 +743,7 @@ def settings():
         "categories": "\n".join(current["categories"]),
         "base_currency": current["base_currency"],
         "currencies": ", ".join(current["currencies"]),
+        "allow_registration": current["allow_registration"],
     }
     errors = []
     base_change_needs_confirm = False
@@ -732,6 +753,11 @@ def settings():
             "categories": request.form.get("categories", ""),
             "base_currency": request.form.get("base_currency", values["base_currency"]).strip().upper(),
             "currencies": request.form.get("currencies", values["currencies"]),
+            # A hidden "0" comes before the checkbox's "1", so the last value wins;
+            # a form without the field at all keeps the current setting.
+            "allow_registration": request.form.getlist("allow_registration")[-1:] != ["0"]
+                                  if "allow_registration" in request.form
+                                  else values["allow_registration"],
         }
         try:
             weekly_limit = float(values["weekly_limit"])
@@ -771,9 +797,10 @@ def settings():
             with get_db() as conn:
                 conn.execute(
                     "UPDATE settings SET weekly_limit=?, categories=?, currency_symbol=?, "
-                    "base_currency=?, currencies=? WHERE id=1",
+                    "base_currency=?, currencies=?, allow_registration=? WHERE id=1",
                     (weekly_limit, json.dumps(categories),
-                     currency_format(base_currency)["symbol"], base_currency, json.dumps(currencies)),
+                     currency_format(base_currency)["symbol"], base_currency, json.dumps(currencies),
+                     int(values["allow_registration"])),
                 )
             return redirect(url_for("settings", saved=1))
     with get_db() as conn:
@@ -792,6 +819,37 @@ def settings():
         transaction_count=transaction_count,
         base_change_needs_confirm=base_change_needs_confirm,
     ), 400 if errors else 200
+
+
+def spreadsheet_safe(text):
+    """Stop spreadsheet apps from treating text such as '=HYPERLINK(...)' as a formula."""
+    text = text or ""
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
+@app.route("/export.csv")
+def export_csv():
+    base = get_settings()["base_currency"]
+    with get_db() as conn:
+        rows = conn.execute("SELECT * FROM transactions ORDER BY date, id").fetchall()
+    out = io.StringIO()
+    out.write("\ufeff")  # lets Excel read the file as UTF-8 (Rp, ¥, accents)
+    writer = csv.writer(out)
+    writer.writerow(["Date", "Week", "Description", "Category", "Added By", "Amount", "Currency",
+                     "Original Amount", "Original Currency", "Exchange Rate"])
+    for r in rows:
+        foreign = r["original_currency"] is not None
+        writer.writerow([
+            r["date"], r["year_week"], spreadsheet_safe(r["description"]),
+            spreadsheet_safe(r["category"]), spreadsheet_safe(r["username"] or "Unknown"),
+            plain_number(r["amount"]), base,
+            plain_number(r["original_amount"]) if foreign else "",
+            r["original_currency"] or "",
+            f"{r['exchange_rate']:.10g}" if foreign else "",
+        ])
+    filename = f"budget-transactions-{datetime.now():%Y-%m-%d}.csv"
+    return Response(out.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
 @app.route("/dashboard")
@@ -845,6 +903,7 @@ def tracker():
     error, needs_rate = None, False
     if request.method == "POST":
         try:
+            check_category(request.form, get_settings()["categories"])
             fields = amount_fields(request.form, entry_currencies())
         except EntryError as exc:
             error, needs_rate = str(exc), exc.needs_rate
@@ -911,6 +970,8 @@ def edit(row_id):
     error, needs_rate = None, False
     if request.method == "POST":
         try:
+            # A category removed from Settings stays valid for the rows that already use it.
+            check_category(request.form, [*get_settings()["categories"], row["category"]])
             fields = amount_fields(request.form, currencies,
                                    saved_currency=row["original_currency"],
                                    saved_rate=row["exchange_rate"])

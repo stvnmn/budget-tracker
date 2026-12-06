@@ -4,7 +4,8 @@ A self-hosted weekly budget tracker with a transaction list and spending dashboa
 
 ## Features
 
-- User accounts with login, logout, and self-service sign-up
+- User accounts with login, logout, and self-service sign-up that can be turned off in Settings
+- CSV export of all transactions
 - Weekly spending dashboard with category and per-user breakdowns and transaction history
 - Each transaction records the user who added it
 - Add, edit, and delete transactions
@@ -73,7 +74,7 @@ On the first start with this version, the app initializes database settings from
 
 ### Publish the image to GitHub Container Registry
 
-The workflow in `.github/workflows/publish-image.yml` automatically builds and publishes multi-architecture images (`linux/amd64` and `linux/arm64`) to `ghcr.io/stvnmn/budget-tracker` when code is pushed to `main` or a version tag such as `v1.0.0` is pushed. It also supports manual runs from the repository's **Actions** tab. The `main` branch image is tagged `latest`, which is what the ZimaOS Compose file uses. The workflow uses GitHub's built-in token; no registry credentials need to be added to repository secrets.
+The workflow in `.github/workflows/publish-image.yml` automatically builds and publishes multi-architecture images (`linux/amd64` and `linux/arm64`) to `ghcr.io/stvnmn/budget-tracker` when code is pushed to `main` or a version tag such as `v1.0.0` is pushed. It runs the test suite first, on the same Python image as the Dockerfile, and only publishes if the tests pass. Pull requests run the tests without publishing. It also supports manual runs from the repository's **Actions** tab. The `main` branch image is tagged `latest`, which is what the ZimaOS Compose file uses. The workflow uses GitHub's built-in token; no registry credentials need to be added to repository secrets.
 
 After the first successful workflow run, open the container package from the repository's **Packages** section and set its visibility to **Public** in **Package settings** so ZimaOS can pull without registry credentials. This is separate from making the source repository public.
 
@@ -89,7 +90,7 @@ The app stores transactions in its SQLite database on the host; the repository a
 
 Every page requires a login. Passwords are stored as salted PBKDF2 hashes, and sessions last 30 days. All signed-in users share the same budget data and settings.
 
-Anyone who can reach the published port (`3080` by default) can create an account from the login page, so a login alone does not keep strangers out. Keep the app on a trusted network; do not expose it directly to the public internet. For remote access, use a VPN or an access-controlled HTTPS reverse proxy.
+While sign-up is on, anyone who can reach the published port (`3080` by default) can create an account from the login page, so a login alone does not keep strangers out. Once everyone has an account, clear **Allow new accounts** in Settings. The sign-up page then refuses new accounts, and existing accounts can still log in. If the database has no accounts at all, sign-up reopens automatically so you can't be locked out. Even with sign-up off, keep the app on a trusted network; do not expose it directly to the public internet. For remote access, use a VPN or an access-controlled HTTPS reverse proxy.
 
 The session signing key is generated on first start and stored in the database. To supply your own, set a `SECRET_KEY` environment variable. Changing the key signs everyone out.
 
@@ -108,6 +109,8 @@ docker start budget_app
 ```
 
 Do not commit the backup file. If you changed the host data path in Compose, use that path instead.
+
+For a readable copy of your transactions, use **Download transactions (CSV)** on the Settings page. It includes every transaction with its amount in the budget currency, plus the original amount, currency and exchange rate for converted ones. The app cannot import this file back, so keep the database copy above as your full backup.
 
 ## Tech stack
 
