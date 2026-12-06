@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Log In{% endblock %}
+
+{% block content %}
+<div class="edit-wrap auth-wrap">
+  <div class="edit-card">
+    <h2>Log In</h2>
+    {% if error %}
+    <div class="settings-errors" role="alert"><p>{{ error }}</p></div>
+    {% endif %}
+    <form method="POST" action="{{ url_for('login') }}">
+      <input type="hidden" name="next" value="{{ next_url }}">
+      <div class="edit-field">
+        <label class="edit-label" for="username">Username</label>
+        <input class="edit-input" id="username" type="text" name="username"
+               autocapitalize="none" autocorrect="off" spellcheck="false"
+               value="{{ username }}" autocomplete="username" required autofocus>
+      </div>
+      <div class="edit-field">
+        <label class="edit-label" for="password">Password</label>
+        <input class="edit-input" id="password" type="password" name="password"
+               autocomplete="current-password" required>
+      </div>
+      <div class="edit-actions">
+        <button type="submit" class="btn-save">Log In</button>
+      </div>
+    </form>
+    <p class="auth-switch">Don't have an account? <a href="{{ url_for('register') }}">Create one</a></p>
+  </div>
+</div>
+{% endblock %}

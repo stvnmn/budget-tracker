@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Create Account{% endblock %}
+
+{% block content %}
+<div class="edit-wrap auth-wrap">
+  <div class="edit-card">
+    <h2>Create Account</h2>
+    {% if errors %}
+    <div class="settings-errors" role="alert">
+      {% for error in errors %}<p>{{ error }}</p>{% endfor %}
+    </div>
+    {% endif %}
+    <form method="POST" action="{{ url_for('register') }}">
+      <div class="edit-field">
+        <label class="edit-label" for="username">Username</label>
+        <input class="edit-input" id="username" type="text" name="username"
+               autocapitalize="none" autocorrect="off" spellcheck="false"
+               value="{{ username }}" autocomplete="username"
+               minlength="3" maxlength="32" pattern="[A-Za-z0-9_.\-]+" required autofocus>
+        <p class="settings-help">3–32 characters: letters, numbers, dots, dashes or underscores.</p>
+      </div>
+      <div class="edit-field">
+        <label class="edit-label" for="password">Password</label>
+        <input class="edit-input" id="password" type="password" name="password"
+               autocomplete="new-password" minlength="8" required>
+        <p class="settings-help">At least 8 characters.</p>
+      </div>
+      <div class="edit-field">
+        <label class="edit-label" for="confirm-password">Confirm password</label>
+        <input class="edit-input" id="confirm-password" type="password" name="confirm_password"
+               autocomplete="new-password" minlength="8" required>
+      </div>
+      <div class="edit-actions">
+        <button type="submit" class="btn-save">Create Account</button>
+      </div>
+    </form>
+    <p class="auth-switch">Already have an account? <a href="{{ url_for('login') }}">Log in</a></p>
+  </div>
+</div>
+{% endblock %}

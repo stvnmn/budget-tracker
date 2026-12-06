@@ -117,6 +117,7 @@
     </div>
   </div>
 
+  <div class="dash-side">
   <!-- Category breakdown -->
   <div class="card">
     <div class="chart-title">By Category</div>
@@ -139,6 +140,30 @@
     </div>
   </div>
 
+  <!-- User breakdown -->
+  <div class="card">
+    <div class="chart-title">By User</div>
+    {% if user_data %}
+    <div class="cat-legend">
+      {% for user in user_data %}
+      <div class="cat-item">
+        <div class="cat-row-top">
+          <span class="cat-name">{{ user.name }}</span>
+          <span class="cat-amount">{{ currency_symbol }}{{ "%.2f"|format(user.total) }}</span>
+          <span class="cat-pct">{{ user.pct }}%</span>
+        </div>
+        <div class="progress-bar-wrap">
+          <div class="progress-fill user-fill" style="width:{{ user.pct }}%;"></div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="text-muted" style="font-size:13px;">No spending this week.</div>
+    {% endif %}
+  </div>
+  </div>
+
 </div>
 
 <!-- Transactions table -->
@@ -152,6 +177,7 @@
           <th>Date</th>
           <th>Description</th>
           <th>Category</th>
+          <th>Added By</th>
           <th>Amount</th>
         </tr>
       </thead>
@@ -167,6 +193,7 @@
               {{ t.category }}
             </span>
           </td>
+          <td>{{ t.username or "Unknown" }}</td>
           <td class="amount-cell">{{ currency_symbol }}{{ "%.2f"|format(t.amount) }}</td>
         </tr>
         {% endfor %}

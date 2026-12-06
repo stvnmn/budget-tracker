@@ -88,6 +88,7 @@
               <th>Date</th>
               <th>Description</th>
               <th>Category</th>
+              <th>Added By</th>
               <th>Amount</th>
               <th>Week Total</th>
               <th>Actions</th>
@@ -106,6 +107,7 @@
                   {{ row['category'] }}
                 </span>
               </td>
+              <td data-label="Added By">{{ row['username'] or "Unknown" }}</td>
               <td data-label="Amount" class="amount-cell">{{ currency_symbol }}{{ "{:.2f}".format(row['amount']) }}</td>
               <td data-label="Week Total" class="total-cell">
                 <span>

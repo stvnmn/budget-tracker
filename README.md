@@ -4,7 +4,9 @@ A self-hosted weekly budget tracker with a transaction list and spending dashboa
 
 ## Features
 
-- Weekly spending dashboard with category breakdown and transaction history
+- User accounts with login, logout, and self-service sign-up
+- Weekly spending dashboard with category and per-user breakdowns and transaction history
+- Each transaction records the user who added it
 - Add, edit, and delete transactions
 - Description suggestions based on saved transactions, while still allowing new descriptions
 - Configurable weekly budget, categories, timezone, currency symbol, and app title
@@ -72,7 +74,13 @@ For code updates, push to `main`, wait for the **Publish container image** workf
 
 The app stores transactions in its SQLite database on the host; the repository and container image contain the application, not your runtime database. Do not commit `.env` files, database backups, or personal transaction data.
 
-The app does **not** provide user accounts, authentication, or access control. Anyone who can reach the published port (`3080` by default) may be able to view or change the budget data. Keep it on a trusted network; do not expose it directly to the public internet. For remote access, use a VPN or an access-controlled HTTPS reverse proxy.
+Every page requires a login. Passwords are stored as salted PBKDF2 hashes, and sessions last 30 days. All signed-in users share the same budget data and settings.
+
+Anyone who can reach the published port (`3080` by default) can create an account from the login page, so a login alone does not keep strangers out. Keep the app on a trusted network; do not expose it directly to the public internet. For remote access, use a VPN or an access-controlled HTTPS reverse proxy.
+
+The session signing key is generated on first start and stored in the database. To supply your own, set a `SECRET_KEY` environment variable. Changing the key signs everyone out.
+
+Transactions added before accounts existed are shown as added by "Unknown". The `/frameo` page is the one exception to the login requirement, so that older photo-frame browsers can display it. Anyone who can reach the app can see that week's totals and transactions there without signing in.
 
 Making the source repository or container image public makes the code and image downloadable by anyone; it does not by itself expose your NAS or its database.
 

@@ -2,14 +2,22 @@
 Budget App — combined Tracker + Dashboard
 Single Flask process, SQLite storage, no pandas dependency.
 """
-from flask import Flask, g, render_template, request, redirect, url_for
+from flask import Flask, g, render_template, request, redirect, session, url_for
+from werkzeug.security import check_password_hash, generate_password_hash
 import json
 import math
+import re
+import secrets
 import sqlite3
 import os
 from datetime import datetime, timedelta
 
 app = Flask(__name__)
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    PERMANENT_SESSION_LIFETIME=timedelta(days=30),
+)
 
 DB_PATH         = os.environ.get("DB_PATH", "/data/budget.db")
 APP_TITLE       = os.environ.get("APP_TITLE", "Budget Tracker")
@@ -20,6 +28,7 @@ def inject_app_settings():
     return {
         "app_title": APP_TITLE,
         "currency_symbol": get_settings()["currency_symbol"],
+        "current_user": g.get("user"),
     }
 
 
@@ -54,10 +63,33 @@ def init_db():
                 description TEXT    NOT NULL,
                 category    TEXT    NOT NULL,
                 amount      REAL    NOT NULL,
-                year_week   TEXT    NOT NULL
+                year_week   TEXT    NOT NULL,
+                username    TEXT
             )
         """)
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(transactions)")}
+        if "username" not in columns:
+            conn.execute("ALTER TABLE transactions ADD COLUMN username TEXT")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_year_week ON transactions(year_week)")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                password_hash TEXT NOT NULL,
+                created_at    TEXT NOT NULL
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS app_secret (
+                id  INTEGER PRIMARY KEY CHECK (id = 1),
+                key TEXT NOT NULL
+            )
+        """)
+        # Shared by all Gunicorn workers and kept across restarts.
+        conn.execute("INSERT OR IGNORE INTO app_secret VALUES (1, ?)", (secrets.token_hex(32),))
+        app.secret_key = os.environ.get("SECRET_KEY") or conn.execute(
+            "SELECT key FROM app_secret WHERE id=1"
+        ).fetchone()["key"]
         conn.execute("""
             CREATE TABLE IF NOT EXISTS settings (
                 id              INTEGER PRIMARY KEY CHECK (id = 1),
@@ -97,6 +129,46 @@ def get_settings():
             "currency_symbol": row["currency_symbol"],
         }
     return g.budget_settings
+
+
+# ─────────────────────────────────────────────────────────────────
+# Authentication
+# ─────────────────────────────────────────────────────────────────
+
+USERNAME_RE         = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
+MIN_PASSWORD_LENGTH = 8
+# /frameo stays public: it runs on an old photo-frame WebView that can't log in.
+PUBLIC_ENDPOINTS    = {"login", "register", "static", "frameo"}
+
+
+@app.before_request
+def load_user():
+    g.user = None
+    user_id = session.get("user_id")
+    if user_id is not None:
+        with get_db() as conn:
+            row = conn.execute(
+                "SELECT id, username FROM users WHERE id=?", (user_id,)
+            ).fetchone()
+        if row is None:
+            session.clear()
+        else:
+            g.user = dict(row)
+    if g.user is None and request.endpoint not in PUBLIC_ENDPOINTS:
+        return redirect(url_for("login", next=request.full_path.rstrip("?")))
+
+
+def safe_next(target):
+    """Only allow redirects to paths on this site."""
+    if target and target.startswith("/") and not target.startswith("//") and "\\" not in target:
+        return target
+    return url_for("dashboard")
+
+
+def start_session(user_id):
+    session.clear()
+    session.permanent = True
+    session["user_id"] = user_id
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -231,6 +303,20 @@ def build_dashboard_data(yw: str):
     category_names = list(styles)
     category_total = sum(by_category.values())
 
+    # ── user breakdown ────────────────────────────────────────
+    by_user = {}
+    for r in rows:
+        name = r["username"] or "Unknown"
+        by_user[name] = by_user.get(name, 0) + r["amount"]
+    user_data = [
+        {
+            "name": name,
+            "total": round(total, 2),
+            "pct": round((total / category_total) * 100, 1) if category_total else 0,
+        }
+        for name, total in sorted(by_user.items(), key=lambda item: (-item[1], item[0].lower()))
+    ]
+
     # ── highest transaction ────────────────────────────────────
     if rows:
         highest = max(rows, key=lambda r: r["amount"])
@@ -282,6 +368,7 @@ def build_dashboard_data(yw: str):
         days_left        = days_left,
         week_range_label = week_range_label,
         category_data    = category_data,
+        user_data        = user_data,
         highest_item     = highest,
         day_order        = DAY_ORDER,
         daily_totals     = daily_totals,
@@ -295,6 +382,65 @@ def build_dashboard_data(yw: str):
 # ─────────────────────────────────────────────────────────────────
 # Routes
 # ─────────────────────────────────────────────────────────────────
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if g.user is not None:
+        return redirect(url_for("dashboard"))
+    next_url = request.values.get("next", "")
+    username = ""
+    error = None
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
+        with get_db() as conn:
+            row = conn.execute(
+                "SELECT id, password_hash FROM users WHERE username=?", (username,)
+            ).fetchone()
+        if row is not None and check_password_hash(row["password_hash"], password):
+            start_session(row["id"])
+            return redirect(safe_next(next_url))
+        error = "Incorrect username or password."
+    return render_template("login.html", username=username, error=error,
+                           next_url=next_url), 401 if error else 200
+
+
+@app.route("/register", methods=["GET", "POST"])
+def register():
+    if g.user is not None:
+        return redirect(url_for("dashboard"))
+    username = ""
+    errors = []
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
+        confirm  = request.form.get("confirm_password", "")
+        if not USERNAME_RE.match(username):
+            errors.append("Username must be 3–32 characters: letters, numbers, dots, dashes or underscores.")
+        if len(password) < MIN_PASSWORD_LENGTH:
+            errors.append(f"Password must be at least {MIN_PASSWORD_LENGTH} characters.")
+        elif password != confirm:
+            errors.append("Passwords do not match.")
+        if not errors:
+            try:
+                with get_db() as conn:
+                    cursor = conn.execute(
+                        "INSERT INTO users (username, password_hash, created_at) VALUES (?,?,?)",
+                        (username, generate_password_hash(password, method="pbkdf2:sha256"),
+                         datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
+                    )
+                start_session(cursor.lastrowid)
+                return redirect(url_for("dashboard"))
+            except sqlite3.IntegrityError:
+                errors.append("That username is already taken.")
+    return render_template("register.html", username=username, errors=errors), 400 if errors else 200
+
+
+@app.route("/logout", methods=["POST"])
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
+
 
 @app.route("/")
 def root():
@@ -374,12 +520,14 @@ def tracker():
         yw       = yearweek_for(now)
         with get_db() as conn:
             conn.execute(
-                "INSERT INTO transactions (date,description,category,amount,year_week) VALUES (?,?,?,?,?)",
+                "INSERT INTO transactions (date,description,category,amount,year_week,username) "
+                "VALUES (?,?,?,?,?,?)",
                 (date_str,
                  request.form["description"],
                  request.form["category"],
                  float(request.form["amount"]),
-                 yw)
+                 yw,
+                 g.user["username"])
             )
             conn.commit()
         return redirect(url_for("tracker"))

@@ -31,6 +31,10 @@ class SettingsTests(unittest.TestCase):
         }):
             budget.init_db()
         self.client = budget.app.test_client()
+        self.client.post("/register", data={
+            "username": "tester", "password": "password123",
+            "confirm_password": "password123",
+        })
 
     def test_initialization_and_settings_persist_across_restart(self):
         response = self.client.get("/settings")
@@ -160,6 +164,10 @@ class SettingsTests(unittest.TestCase):
         with patch.dict(os.environ, {"WEEKLY_LIMIT": "900", "CATEGORIES": "Travel",
                                      "CURRENCY_SYMBOL": "€"}):
             budget.init_db()
+        self.client.post("/register", data={
+            "username": "tester", "password": "password123",
+            "confirm_password": "password123",
+        })
         response = self.client.get("/dashboard?YearWeek=2025-W01")
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Old purchase", response.data)

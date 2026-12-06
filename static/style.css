@@ -813,6 +813,49 @@ tbody tr.over-limit:hover { background: #fee8e8; }
 
 .btn-back:hover { background: var(--border); }
 
+/* ── Auth / user menu ────────────────────────────────────────── */
+.auth-wrap { margin-top: 40px; }
+/* 16px stops iOS Safari zooming in when an input is focused. */
+.auth-wrap .edit-input { font-size: 16px; min-height: 48px; }
+.auth-wrap .btn-save { min-height: 48px; }
+.auth-switch a { display: inline-block; padding: 8px 4px; }
+.auth-switch { margin-top: 20px; font-size: 14px; color: var(--text-secondary); text-align: center; }
+.auth-switch a { color: var(--amber-dim); font-weight: 600; }
+
+.user-menu {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  min-width: 0;
+}
+.user-name {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(255,255,255,.75);
+}
+.logout-btn {
+  padding: 7px 14px;
+  border: 1px solid rgba(255,255,255,.2);
+  border-radius: 50px;
+  background: transparent;
+  color: rgba(255,255,255,.75);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.logout-btn:hover { color: #fff; background: rgba(255,255,255,.1); }
+
+/* Dashboard side column (By Category + By User) */
+.dash-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.progress-fill.user-fill { background: var(--text-secondary); }
+
 /* ── Utilities ───────────────────────────────────────────────── */
 .text-mono { font-family: 'DM Mono', monospace; }
 .text-muted { color: var(--text-muted); }
@@ -875,6 +918,10 @@ tbody tr.over-limit:hover { background: #fee8e8; }
   .kpi-grid { grid-template-columns: 1fr; }
   .header-inner { gap: 12px; }
   .brand-name { display: none; }
+  .user-name { display: none; }
+  .auth-wrap { margin-top: 8px; }
+  .auth-wrap .edit-card { padding: 24px 20px; border-radius: var(--radius); }
+  .auth-wrap .edit-card h2 { margin-bottom: 20px; }
   .nav-btn { padding: 7px 14px; font-size: 12.5px; }
   .edit-card { padding: 24px; }
   .category-item { flex-wrap: wrap; }
