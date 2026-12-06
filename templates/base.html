@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>{% block title %}Budget{% endblock %} — {{ app_title }}</title>
     {% block head_extra %}{% endblock %}
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -18,22 +18,26 @@
             <span class="brand-name">{{ app_title }}</span>
         </div>
         {% if current_user %}
-        <nav class="top-nav">
+        <nav class="top-nav" aria-label="Main">
             <a href="{{ url_for('dashboard') }}"
-               class="nav-btn {% if request.endpoint == 'dashboard' %}active{% endif %}">
-                <span class="nav-icon">▤</span> Dashboard
+               class="nav-btn {% if request.endpoint == 'dashboard' %}active{% endif %}"
+               {% if request.endpoint == 'dashboard' %}aria-current="page"{% endif %}>
+                <span class="nav-icon">▤</span> <span class="nav-label">Dashboard</span>
             </a>
             <a href="{{ url_for('tracker') }}"
-               class="nav-btn {% if request.endpoint in ['tracker','edit'] %}active{% endif %}">
-                <span class="nav-icon">⊕</span> Data Entry
+               class="nav-btn {% if request.endpoint in ['tracker','edit'] %}active{% endif %}"
+               {% if request.endpoint == 'tracker' %}aria-current="page"{% endif %}>
+                <span class="nav-icon">⊕</span> <span class="nav-label">Data Entry</span>
             </a>
             <a href="{{ url_for('frameo') }}"
-               class="nav-btn {% if request.endpoint == 'frameo' %}active{% endif %}">
-                <span class="nav-icon">▦</span> Frameo
+               class="nav-btn {% if request.endpoint == 'frameo' %}active{% endif %}"
+               {% if request.endpoint == 'frameo' %}aria-current="page"{% endif %}>
+                <span class="nav-icon">▦</span> <span class="nav-label">Frameo</span>
             </a>
             <a href="{{ url_for('settings') }}"
-               class="nav-btn {% if request.endpoint == 'settings' %}active{% endif %}">
-                <span class="nav-icon">⚙</span> Settings
+               class="nav-btn {% if request.endpoint == 'settings' %}active{% endif %}"
+               {% if request.endpoint == 'settings' %}aria-current="page"{% endif %}>
+                <span class="nav-icon">⚙</span> <span class="nav-label">Settings</span>
             </a>
         </nav>
         <form class="user-menu" method="POST" action="{{ url_for('logout') }}">

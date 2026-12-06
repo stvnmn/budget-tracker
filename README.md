@@ -8,8 +8,9 @@ A self-hosted weekly budget tracker with a transaction list and spending dashboa
 - Weekly spending dashboard with category and per-user breakdowns and transaction history
 - Each transaction records the user who added it
 - Add, edit, and delete transactions
+- Enter spending in other currencies (for example USD, JPY, IDR); it is converted into your budget currency at the day's exchange rate
 - Description suggestions based on saved transactions, while still allowing new descriptions
-- Configurable weekly budget, categories, timezone, currency symbol, and app title
+- Configurable weekly budget, categories, budget currency, timezone, and app title
 - SQLite database stored separately from the container
 - Responsive layout and system-aware dark mode
 
@@ -34,9 +35,21 @@ The Compose setup stores the database at `/DATA/AppData/budget_app/data/budget.d
 
 ## Configuration
 
-Open **Settings** in the app to change the weekly limit, categories, and currency symbol. Use the category buttons to add, edit, or delete categories, then select **Save Settings** to apply your changes. Settings are saved in the SQLite database and persist across container restarts and updates. Removing or renaming a category does not change existing transactions. Historical transactions remain visible and retain their original category.
+Open **Settings** in the app to change the weekly limit, categories, and currencies. Use the category buttons to add, edit, or delete categories, then select **Save Settings** to apply your changes. Settings are saved in the SQLite database and persist across container restarts and updates. Removing or renaming a category does not change existing transactions. Historical transactions remain visible and retain their original category.
 
-The weekly limit applies to all displayed weeks, including historical weeks. The currency symbol is for display only; changing it does not convert amounts.
+The weekly limit applies to all displayed weeks, including historical weeks.
+
+### Currencies
+
+Settings has a **Budget currency** (default `CAD`) and a list of **Other currencies** (default `USD, JPY, IDR`). Add or remove 3-letter codes in the list. Each code you add is checked against the currencies the rate service supports.
+
+The budget currency sets how every amount is written: its symbol, where the symbol goes, thousands and decimal separators, and decimal places. For example, CAD shows as `$1,234.56`, IDR as `Rp 1.234.567`, JPY as `¥1,235`, and EUR as `1.234,56 €`. If an amount in another currency uses the same symbol as your budget currency, it gets a distinct one, for example `US$` when your budget is in CAD.
+
+Changing the budget currency does **not** convert anything. Saved transactions and the weekly limit keep their numbers and are only relabelled. Transactions entered in other currencies keep the rate they were converted at. Settings warns you about this and asks you to confirm before saving the change.
+
+On Data Entry, choose a currency next to the amount. The form shows a converted preview, and the transaction is saved in your budget currency, so every total and the weekly limit keep working. The original amount, currency, and exchange rate are stored with it, and the transaction list shows the original amount under the converted one. Each browser remembers the last currency you picked, which helps when you're travelling.
+
+Exchange rates are daily European Central Bank reference rates from [Frankfurter](https://frankfurter.dev). No API key is needed. Rates are cached for 6 hours. If the service can't be reached, the last cached rate is used; if there is none, the form asks you to enter the rate. A transaction keeps its saved rate when you edit the amount. Changing its currency looks up the current rate. To use a different Frankfurter-compatible server, set `RATE_API_URL`. The app needs outbound internet access to fetch rates.
 
 Set the timezone in the `environment` section of `docker-compose.yml`. The app title can also be set in a `.env` file in the project directory:
 
@@ -54,7 +67,7 @@ New databases default to a weekly limit of 500, categories Food and Groceries, a
 
 ### Upgrading from environment-based settings
 
-On the first start with this version, the app initializes database settings from the existing `WEEKLY_LIMIT`, `CATEGORIES` (comma-separated), and `CURRENCY_SYMBOL` environment variables, if supplied. If replacing your Compose file, keep your old values in its `environment` section for that first start, or enter them on the Settings page afterward. Once initialized, the saved settings take precedence and these variables can be removed; changing them later will not change saved settings.
+On the first start with this version, the app initializes database settings from the existing `WEEKLY_LIMIT`, `CATEGORIES` (comma-separated), and `CURRENCY_SYMBOL` environment variables, if supplied. If replacing your Compose file, keep your old values in its `environment` section for that first start, or enter them on the Settings page afterward. Once initialized, the saved settings take precedence and these variables can be removed; changing them later will not change saved settings. When currencies are first added to an existing database, the budget currency is chosen from `BASE_CURRENCY` if set; otherwise it is inferred from the saved currency symbol (for example `£` becomes GBP), and anything else defaults to CAD. Check it on the Settings page after upgrading.
 
 ## ZimaOS / CasaOS
 
@@ -66,7 +79,7 @@ After the first successful workflow run, open the container package from the rep
 
 In ZimaOS, open **App Store → Custom Install → Compose**, paste the ZimaOS Compose file, and install. The `pull_policy: always` setting tells Docker Compose to check GHCR for the current image when deploying.
 
-The ZimaOS Compose template supports app title and timezone changes through its environment section. Use the Settings page for the weekly limit, categories, and currency symbol. Keep its database mount path, `/DATA/AppData/budget_app/data:/data`, unchanged when updating if you want to continue using the same database. Back up the database before replacing an existing deployment. Stop or uninstall a previous deployment first, but do not delete its app data; duplicate deployments can conflict because they use the same container name and port.
+The ZimaOS Compose template supports app title and timezone changes through its environment section. Use the Settings page for the weekly limit, categories, and currencies. Keep its database mount path, `/DATA/AppData/budget_app/data:/data`, unchanged when updating if you want to continue using the same database. Back up the database before replacing an existing deployment. Stop or uninstall a previous deployment first, but do not delete its app data; duplicate deployments can conflict because they use the same container name and port.
 
 For code updates, push to `main`, wait for the **Publish container image** workflow to succeed, then redeploy/update the ZimaOS app so it pulls the new `latest` image. To use this template for a fork, change the image in both the workflow and the Compose file to the fork's GHCR package path.
 

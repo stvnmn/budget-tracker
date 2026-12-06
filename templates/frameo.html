@@ -93,6 +93,9 @@
             line-height: 1;
         }
 
+        .kpi-value { white-space: nowrap; }
+        /* Long amounts (e.g. Rp 4.987.031) step down so they stay inside the card. */
+        .kpi-value.long { font-size: 20px !important; }
         .kpi-value.green  { color: #1a7a3a; }
         .kpi-value.yellow { color: #9a6500; }
         .kpi-value.red    { color: #b00020; }
@@ -203,8 +206,8 @@
             flex-shrink: 0;
         }
 
-        .cat-name { flex: 1; font-weight: bold; font-size: 13px; }
-        .cat-amt  { font-weight: bold; font-size: 14px; }
+        .cat-name { flex: 1; min-width: 0; font-weight: bold; font-size: 13px; }
+        .cat-amt  { font-weight: bold; font-size: 14px; white-space: nowrap; }
         .cat-pct  { font-size: 11px; color: #888; width: 40px; text-align: right; }
 
         .cat-prog-outer {
@@ -219,6 +222,8 @@
 
         /* ── Table ───────────────────────────────────────── */
         .tbl-wrap { overflow-x: auto; }
+        .date-col { color: #666; font-size: 12px; white-space: nowrap; }
+        td.amt { white-space: nowrap; }
 
         table {
             width: 100%;
@@ -346,7 +351,7 @@
             /* Category: side-by-side columns in portrait */
             .cat-inner {
                 display: grid;
-                grid-template-columns: 1fr 1fr;
+                grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
                 gap: 10px 20px;
             }
 
@@ -356,6 +361,11 @@
             tbody td { padding: 11px 12px; }
 
             .tbl-row { padding: 0 14px 14px; }
+        }
+        /* Phones: drop the category column and let dates wrap so amounts stay visible. */
+        @media (max-width: 520px) {
+            .cat-col { display: none; }
+            .date-col { white-space: normal; width: 5.5em; }
         }
     </style>
 </head>
@@ -377,10 +387,11 @@
 
     <div class="kpi">
         <div class="kpi-label">Budget Remaining</div>
-        <div class="kpi-value {% if remaining <= 0 %}red{% elif remaining <= 50 %}yellow{% else %}green{% endif %}">
-            {{ currency_symbol }}{{ "%.2f"|format(remaining) }}
+        {% set text = remaining|money %}
+        <div class="kpi-value {% if remaining <= 0 %}red{% elif remaining <= budget * 0.1 %}yellow{% else %}green{% endif %}{% if text|length > 9 %} long{% endif %}">
+            {{ text }}
         </div>
-        <div class="kpi-sub">of {{ currency_symbol }}{{ budget }} limit</div>
+        <div class="kpi-sub">of {{ budget|money }} limit</div>
         <div class="budget-bar-outer">
             <div class="budget-bar-inner {% if remaining <= 0 %}danger{% endif %}"
                  style="width: {{ [[total_spend / budget * 100, 0]|max, 100]|min }}%;"></div>
@@ -389,13 +400,15 @@
 
     <div class="kpi">
         <div class="kpi-label">Total Spent</div>
-        <div class="kpi-value">{{ currency_symbol }}{{ "%.2f"|format(total_spend) }}</div>
+        {% set text = total_spend|money %}
+        <div class="kpi-value{% if text|length > 9 %} long{% endif %}">{{ text }}</div>
         <div class="kpi-sub">{{ selected_week }}</div>
     </div>
 
     <div class="kpi">
         <div class="kpi-label">Largest Transaction</div>
-        <div class="kpi-value">{{ currency_symbol }}{{ "%.2f"|format(highest_item.amount) }}</div>
+        {% set text = highest_item.amount|money %}
+        <div class="kpi-value{% if text|length > 9 %} long{% endif %}">{{ text }}</div>
         <div class="kpi-sub">{{ highest_item.description }}</div>
     </div>
 
@@ -418,7 +431,7 @@
                 {% for i in range(7) %}
                 <div class="bar-col">
                     {% if daily_totals[i] > 0 %}
-                    <div class="bar-val">{{ currency_symbol }}{{ "%.0f"|format(daily_totals[i]) }}</div>
+                    <div class="bar-val">{{ (daily_totals[i])|money(whole=True, compact=True) }}</div>
                     {% endif %}
                     <div class="bar-stack">
                         {% for category in category_data %}
@@ -447,7 +460,7 @@
                 <div class="cat-row">
                     <span class="cat-swatch" style="background: {{ category.category_color }};"></span>
                     <span class="cat-name">{{ category.name }}</span>
-                    <span class="cat-amt">{{ currency_symbol }}{{ "%.2f"|format(category.total) }}</span>
+                    <span class="cat-amt">{{ (category.total)|money }}</span>
                     <span class="cat-pct">{{ category.pct }}%</span>
                 </div>
                 <div class="cat-prog-outer">
@@ -471,17 +484,17 @@
                     <tr>
                         <th>Date</th>
                         <th>Description</th>
-                        <th>Category</th>
+                        <th class="cat-col">Category</th>
                         <th>Amount</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for t in transactions %}
                     <tr>
-                        <td style="color:#666; font-size:12px; white-space:nowrap;">{{ t.date[:16] }}</td>
+                        <td class="date-col">{{ t.date[:16] }}</td>
                         <td>{{ t.description }}</td>
-                        <td><span class="badge" style="background: {{ t.category_badge_background }}; color: {{ t.category_badge_color }};">{{ t.category }}</span></td>
-                        <td class="amt">{{ currency_symbol }}{{ "%.2f"|format(t.amount) }}</td>
+                        <td class="cat-col"><span class="badge" style="background: {{ t.category_badge_background }}; color: {{ t.category_badge_color }};">{{ t.category }}</span></td>
+                        <td class="amt">{{ (t.amount)|money }}</td>
                     </tr>
                     {% endfor %}
                 </tbody>

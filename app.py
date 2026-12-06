@@ -10,7 +10,10 @@ import re
 import secrets
 import sqlite3
 import os
+import urllib.parse
+import urllib.request
 from datetime import datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 
 app = Flask(__name__)
 app.config.update(
@@ -21,13 +24,118 @@ app.config.update(
 
 DB_PATH         = os.environ.get("DB_PATH", "/data/budget.db")
 APP_TITLE       = os.environ.get("APP_TITLE", "Budget Tracker")
+# Frankfurter serves European Central Bank reference rates; no API key needed.
+RATE_API_URL    = os.environ.get("RATE_API_URL", "https://api.frankfurter.dev/v1").rstrip("/")
+RATE_CACHE_TTL  = timedelta(hours=6)
+CURRENCY_CODE_RE = re.compile(r"^[A-Z]{3}$")
+
+# How each currency is written where it's used: name, symbol, unambiguous symbol
+# (used when two currencies on screen share a symbol), pattern, decimals,
+# thousands separator, decimal separator. Covers every currency the rate service offers.
+NBSP = "\u00a0"
+CURRENCY_FORMATS = {
+    "AUD": ("Australian Dollar",    "$",    "A$",   "{s}{n}",          2, ",", "."),
+    "BRL": ("Brazilian Real",       "R$",   "R$",   "{s}" + NBSP + "{n}", 2, ".", ","),
+    "CAD": ("Canadian Dollar",      "$",    "CA$",  "{s}{n}",          2, ",", "."),
+    "CHF": ("Swiss Franc",          "CHF",  "CHF",  "{s}" + NBSP + "{n}", 2, "\u2019", "."),
+    "CNY": ("Chinese Yuan",         "¥",    "CN¥",  "{s}{n}",          2, ",", "."),
+    "CZK": ("Czech Koruna",         "Kč",   "Kč",   "{n}" + NBSP + "{s}", 2, NBSP, ","),
+    "DKK": ("Danish Krone",         "kr.",  "DKK",  "{n}" + NBSP + "{s}", 2, ".", ","),
+    "EUR": ("Euro",                 "€",    "€",    "{n}" + NBSP + "{s}", 2, ".", ","),
+    "GBP": ("British Pound",        "£",    "£",    "{s}{n}",          2, ",", "."),
+    "HKD": ("Hong Kong Dollar",     "HK$",  "HK$",  "{s}{n}",          2, ",", "."),
+    "HUF": ("Hungarian Forint",     "Ft",   "Ft",   "{n}" + NBSP + "{s}", 0, NBSP, ","),
+    "IDR": ("Indonesian Rupiah",    "Rp",   "Rp",   "{s}" + NBSP + "{n}", 0, ".", ","),
+    "ILS": ("Israeli New Shekel",   "₪",    "₪",    "{s}{n}",          2, ",", "."),
+    "INR": ("Indian Rupee",         "₹",    "₹",    "{s}{n}",          2, ",", "."),
+    "ISK": ("Icelandic Króna",      "kr",   "ISK",  "{n}" + NBSP + "{s}", 0, ".", ","),
+    "JPY": ("Japanese Yen",         "¥",    "JP¥",  "{s}{n}",          0, ",", "."),
+    "KRW": ("South Korean Won",     "₩",    "₩",    "{s}{n}",          0, ",", "."),
+    "MXN": ("Mexican Peso",         "$",    "MX$",  "{s}{n}",          2, ",", "."),
+    "MYR": ("Malaysian Ringgit",    "RM",   "RM",   "{s}{n}",          2, ",", "."),
+    "NOK": ("Norwegian Krone",      "kr",   "NOK",  "{n}" + NBSP + "{s}", 2, NBSP, ","),
+    "NZD": ("New Zealand Dollar",   "$",    "NZ$",  "{s}{n}",          2, ",", "."),
+    "PHP": ("Philippine Peso",      "₱",    "₱",    "{s}{n}",          2, ",", "."),
+    "PLN": ("Polish Złoty",         "zł",   "zł",   "{n}" + NBSP + "{s}", 2, NBSP, ","),
+    "RON": ("Romanian Leu",         "lei",  "lei",  "{n}" + NBSP + "{s}", 2, ".", ","),
+    "SEK": ("Swedish Krona",        "kr",   "SEK",  "{n}" + NBSP + "{s}", 2, NBSP, ","),
+    "SGD": ("Singapore Dollar",     "$",    "S$",   "{s}{n}",          2, ",", "."),
+    "THB": ("Thai Baht",            "฿",    "฿",    "{s}{n}",          2, ",", "."),
+    "TRY": ("Turkish Lira",         "₺",    "₺",    "{s}{n}",          2, ".", ","),
+    "USD": ("US Dollar",            "$",    "US$",  "{s}{n}",          2, ",", "."),
+    "ZAR": ("South African Rand",   "R",    "R",    "{s}" + NBSP + "{n}", 2, NBSP, ","),
+}
+# Used once to pick a budget currency for databases created before currencies existed.
+LEGACY_SYMBOL_CURRENCIES = {"£": "GBP", "€": "EUR", "¥": "JPY", "₹": "INR", "Rp": "IDR",
+                            "₩": "KRW", "R$": "BRL", "₱": "PHP", "฿": "THB", "₺": "TRY"}
+
+
+def currency_format(code):
+    fmt = CURRENCY_FORMATS.get(code)
+    if fmt is None:
+        return {"name": code, "symbol": code, "intl_symbol": code,
+                "pattern": "{s}" + NBSP + "{n}", "decimals": 2, "group": ",", "decimal": "."}
+    name, symbol, intl_symbol, pattern, decimals, group, decimal = fmt
+    return {"name": name, "symbol": symbol, "intl_symbol": intl_symbol, "pattern": pattern,
+            "decimals": decimals, "group": group, "decimal": decimal}
+
+
+def format_money(value, code, base=None, whole=False, compact=False):
+    """Write `value` the way `code` is usually written, e.g. $1,234.56 or Rp 1.234.567.
+
+    A currency that isn't `base` but shares its symbol gets an unambiguous one (US$).
+    `compact` shortens amounts of 10,000 and up for tight spaces such as chart
+    labels: Rp 4,96M, $12.3K.
+    """
+    fmt = currency_format(code)
+    if compact and abs(value) >= 10_000:
+        for divisor, suffix in ((1e9, "B"), (1e6, "M"), (1e3, "K")):
+            if abs(value) >= divisor * 0.9995:  # 999,999 -> 1M, not 1000K
+                scaled = Decimal(str(abs(value) / divisor))
+                digits = max(0, 2 - scaled.adjusted())  # keep 3 significant digits
+                scaled = scaled.quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP)
+                number = f"{scaled:f}".rstrip("0").rstrip(".") if digits else f"{scaled:f}"
+                number = number.replace(".", fmt["decimal"]) + suffix
+                sign = "-" if value < 0 else ""
+                return sign + fmt["pattern"].format(s=fmt["symbol"], n=number)
+    decimals = 0 if whole else fmt["decimals"]
+    value = Decimal(str(value)).quantize(Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP)
+    sign = "-" if value < 0 else ""
+    number = f"{abs(value):,.{decimals}f}"
+    if code == "INR":  # Indian grouping: 12,34,567.89
+        whole_part, _, fraction = number.replace(",", "").partition(".")
+        head, tail = whole_part[:-3], whole_part[-3:]
+        groups = []
+        while len(head) > 2:
+            groups.insert(0, head[-2:])
+            head = head[:-2]
+        number = ",".join(([head] if head else []) + groups + [tail]) + ("." + fraction if fraction else "")
+    number = number.replace(",", "\0").replace(".", fmt["decimal"]).replace("\0", fmt["group"])
+    symbol = fmt["symbol"]
+    if base and code != base and symbol == currency_format(base)["symbol"]:
+        symbol = fmt["intl_symbol"]
+    return sign + fmt["pattern"].format(s=symbol, n=number)
+
+
+@app.template_filter("money")
+def money_filter(value, code=None, whole=False, compact=False):
+    base = get_settings()["base_currency"]
+    return format_money(value, code or base, base=base, whole=whole, compact=compact)
+
+
+@app.template_filter("plain")
+def plain_number(value):
+    """A number for an input's value: 1500.0 -> 1500, 12.5 -> 12.5."""
+    return f"{float(value):.10f}".rstrip("0").rstrip(".")
 
 
 @app.context_processor
 def inject_app_settings():
+    base = get_settings()["base_currency"]
     return {
         "app_title": APP_TITLE,
-        "currency_symbol": get_settings()["currency_symbol"],
+        "base_currency": base,
+        "base_format": currency_format(base),
         "current_user": g.get("user"),
     }
 
@@ -68,8 +176,10 @@ def init_db():
             )
         """)
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(transactions)")}
-        if "username" not in columns:
-            conn.execute("ALTER TABLE transactions ADD COLUMN username TEXT")
+        for name, decl in (("username", "TEXT"), ("original_amount", "REAL"),
+                           ("original_currency", "TEXT"), ("exchange_rate", "REAL")):
+            if name not in columns:
+                conn.execute(f"ALTER TABLE transactions ADD COLUMN {name} {decl}")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_year_week ON transactions(year_week)")
         conn.execute("""
             CREATE TABLE IF NOT EXISTS users (
@@ -113,9 +223,38 @@ def init_db():
             if not currency_symbol:
                 raise ValueError("CURRENCY_SYMBOL must not be empty")
             conn.execute(
-                "INSERT OR IGNORE INTO settings VALUES (1, ?, ?, ?)",
+                "INSERT OR IGNORE INTO settings (id, weekly_limit, categories, currency_symbol) "
+                "VALUES (1, ?, ?, ?)",
                 (weekly_limit, json.dumps(categories), currency_symbol),
             )
+        settings_columns = {row["name"] for row in conn.execute("PRAGMA table_info(settings)")}
+        for name in ("base_currency", "currencies"):
+            if name not in settings_columns:
+                conn.execute(f"ALTER TABLE settings ADD COLUMN {name} TEXT")
+        row = conn.execute(
+            "SELECT base_currency, currencies, currency_symbol FROM settings WHERE id=1"
+        ).fetchone()
+        if row["base_currency"] is None:
+            base_currency = os.environ.get("BASE_CURRENCY", "").strip().upper() or \
+                LEGACY_SYMBOL_CURRENCIES.get(row["currency_symbol"], "CAD")
+            if not CURRENCY_CODE_RE.match(base_currency):
+                raise ValueError("BASE_CURRENCY must be a 3-letter currency code such as CAD")
+            conn.execute("UPDATE settings SET base_currency=? WHERE id=1", (base_currency,))
+        if row["currencies"] is None:
+            currencies = parse_currency_codes(os.environ.get("CURRENCIES", "USD,JPY,IDR"))
+            if any(not CURRENCY_CODE_RE.match(code) for code in currencies):
+                raise ValueError("CURRENCIES must be comma-separated 3-letter currency codes")
+            conn.execute("UPDATE settings SET currencies=? WHERE id=1", (json.dumps(currencies),))
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS exchange_rates (
+                base       TEXT NOT NULL,
+                quote      TEXT NOT NULL,
+                rate       REAL NOT NULL,
+                rate_date  TEXT,
+                fetched_at TEXT NOT NULL,
+                PRIMARY KEY (base, quote)
+            )
+        """)
         conn.commit()
 
 
@@ -126,9 +265,138 @@ def get_settings():
         g.budget_settings = {
             "weekly_limit": row["weekly_limit"],
             "categories": json.loads(row["categories"]),
-            "currency_symbol": row["currency_symbol"],
+            "base_currency": row["base_currency"],
+            "currencies": json.loads(row["currencies"]),
         }
     return g.budget_settings
+
+
+# ─────────────────────────────────────────────────────────────────
+# Currency conversion
+# ─────────────────────────────────────────────────────────────────
+
+class RateUnavailable(Exception):
+    pass
+
+
+def parse_currency_codes(text):
+    """Split 'usd, JPY idr' into ['USD', 'JPY', 'IDR'], dropping duplicates."""
+    return list(dict.fromkeys(code for code in re.split(r"[\s,]+", text.upper()) if code))
+
+
+def http_get_json(path, params=None):
+    url = f"{RATE_API_URL}/{path}"
+    if params:
+        url += "?" + urllib.parse.urlencode(params)
+    req = urllib.request.Request(url, headers={"Accept": "application/json",
+                                               "User-Agent": "budget-tracker"})
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        return json.load(resp)
+
+
+def get_exchange_rate(from_code, to_code):
+    """Return (rate, rate_date) to convert one unit of from_code into to_code.
+
+    Rates are cached in the database for RATE_CACHE_TTL. If the rate service
+    can't be reached, the last cached rate is used, however old.
+    """
+    if from_code == to_code:
+        return 1.0, None
+    with get_db() as conn:
+        cached = conn.execute(
+            "SELECT rate, rate_date, fetched_at FROM exchange_rates WHERE base=? AND quote=?",
+            (from_code, to_code),
+        ).fetchone()
+    if cached and datetime.now() - datetime.fromisoformat(cached["fetched_at"]) < RATE_CACHE_TTL:
+        return cached["rate"], cached["rate_date"]
+    try:
+        data = http_get_json("latest", {"base": from_code, "symbols": to_code})
+        rate = float(data["rates"][to_code])
+        if not math.isfinite(rate) or rate <= 0:
+            raise ValueError("invalid rate")
+        rate_date = str(data.get("date") or "") or None
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        if cached:
+            return cached["rate"], cached["rate_date"]
+        raise RateUnavailable(
+            f"Couldn't get the {from_code} → {to_code} exchange rate right now."
+        ) from exc
+    with get_db() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO exchange_rates VALUES (?, ?, ?, ?, ?)",
+            (from_code, to_code, rate, rate_date, datetime.now().isoformat(timespec="seconds")),
+        )
+    return rate, rate_date
+
+
+_supported_currencies = None
+
+
+def get_supported_currencies():
+    """Currency codes the rate service can convert, or None if it can't be reached."""
+    global _supported_currencies
+    if _supported_currencies is None:
+        try:
+            data = http_get_json("currencies")
+            if not isinstance(data, dict) or not data:
+                raise ValueError("unexpected response")
+        except (OSError, ValueError) as exc:
+            app.logger.warning("Could not load supported currencies: %s", exc)
+            return None
+        _supported_currencies = set(data)
+    return _supported_currencies
+
+
+class EntryError(Exception):
+    def __init__(self, message, needs_rate=False):
+        super().__init__(message)
+        self.needs_rate = needs_rate
+
+
+def amount_fields(form, allowed_currencies, saved_currency=None, saved_rate=None):
+    """Turn the posted amount/currency into the transaction's stored amount fields.
+
+    `amount` is always in the base currency so every total keeps working;
+    the original amount, currency and frozen rate are kept alongside it.
+    An existing transaction keeps its saved rate while its currency is unchanged.
+    """
+    base = get_settings()["base_currency"]
+    currency = form.get("currency", base).strip().upper() or base
+    if currency not in allowed_currencies:
+        raise EntryError(f"{currency} is not one of your currencies.")
+    try:
+        entered = float(form.get("amount", ""))
+    except ValueError:
+        entered = math.nan
+    if not math.isfinite(entered) or entered <= 0:
+        raise EntryError("Enter an amount greater than 0.")
+    if currency == base:
+        return {"amount": round(entered, 2), "original_amount": None,
+                "original_currency": None, "exchange_rate": None}
+
+    manual_rate = form.get("exchange_rate", "").strip()
+    if manual_rate:
+        try:
+            rate = float(manual_rate)
+        except ValueError:
+            rate = math.nan
+        if not math.isfinite(rate) or rate <= 0:
+            raise EntryError("Enter an exchange rate greater than 0.", needs_rate=True)
+    elif currency == saved_currency and saved_rate:
+        rate = saved_rate
+    else:
+        try:
+            rate, _ = get_exchange_rate(currency, base)
+        except RateUnavailable as exc:
+            raise EntryError(f"{exc} Enter the rate below to save this transaction.",
+                             needs_rate=True) from exc
+    return {"amount": round(entered * rate, 2), "original_amount": entered,
+            "original_currency": currency, "exchange_rate": rate}
+
+
+@app.template_filter("rate")
+def format_rate(value):
+    return f"{value:.6g}"
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -453,14 +721,17 @@ def settings():
     values = {
         "weekly_limit": current["weekly_limit"],
         "categories": "\n".join(current["categories"]),
-        "currency_symbol": current["currency_symbol"],
+        "base_currency": current["base_currency"],
+        "currencies": ", ".join(current["currencies"]),
     }
     errors = []
+    base_change_needs_confirm = False
     if request.method == "POST":
         values = {
             "weekly_limit": request.form.get("weekly_limit", "").strip(),
             "categories": request.form.get("categories", ""),
-            "currency_symbol": request.form.get("currency_symbol", "").strip(),
+            "base_currency": request.form.get("base_currency", values["base_currency"]).strip().upper(),
+            "currencies": request.form.get("currencies", values["currencies"]),
         }
         try:
             weekly_limit = float(values["weekly_limit"])
@@ -473,19 +744,54 @@ def settings():
             errors.append("Enter at least one category.")
         elif len(categories) != len(set(categories)):
             errors.append("Categories must be unique.")
-        if not values["currency_symbol"]:
-            errors.append("Enter a currency symbol.")
-        elif len(values["currency_symbol"]) > 16:
-            errors.append("Currency symbol must be 16 characters or fewer.")
+        base_currency = values["base_currency"]
+        if base_currency != current["base_currency"]:
+            if base_currency not in CURRENCY_FORMATS:
+                errors.append("Choose a budget currency from the list.")
+            elif request.form.get("confirm_base_change") != "1":
+                base_change_needs_confirm = True
+                errors.append("Changing the budget currency doesn't convert existing amounts. "
+                              "Confirm the change below to save it.")
+        currencies = [code for code in parse_currency_codes(values["currencies"])
+                      if code != base_currency]
+        malformed = [code for code in currencies if not CURRENCY_CODE_RE.match(code)]
+        if malformed:
+            errors.append("Currency codes must be 3 letters, such as USD: " + ", ".join(malformed) + ".")
+        # Only ask the rate service about codes that weren't saved before.
+        new_codes = {base_currency, *currencies} - {current["base_currency"], *current["currencies"]}
+        if not errors and new_codes:
+            supported = get_supported_currencies()
+            unsupported = sorted(new_codes - supported) if supported is not None else []
+            if unsupported:
+                errors.append(
+                    "Exchange rates aren't available for " + ", ".join(unsupported)
+                    + ". Supported codes: " + ", ".join(sorted(supported)) + "."
+                )
         if not errors:
             with get_db() as conn:
                 conn.execute(
-                    "UPDATE settings SET weekly_limit=?, categories=?, currency_symbol=? WHERE id=1",
-                    (weekly_limit, json.dumps(categories), values["currency_symbol"]),
+                    "UPDATE settings SET weekly_limit=?, categories=?, currency_symbol=?, "
+                    "base_currency=?, currencies=? WHERE id=1",
+                    (weekly_limit, json.dumps(categories),
+                     currency_format(base_currency)["symbol"], base_currency, json.dumps(currencies)),
                 )
             return redirect(url_for("settings", saved=1))
-    return render_template("settings.html", values=values, errors=errors,
-                           saved=request.method == "GET" and request.args.get("saved") == "1"), 400 if errors else 200
+    with get_db() as conn:
+        transaction_count = conn.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
+    base_options = sorted({*CURRENCY_FORMATS, current["base_currency"]})
+    return render_template(
+        "settings.html", values=values, errors=errors,
+        saved=request.method == "GET" and request.args.get("saved") == "1",
+        saved_base=current["base_currency"],
+        base_options=[{
+            "code": code,
+            "name": currency_format(code)["name"],
+            "example": format_money(1234567.89, code),
+            "limit": format_money(current["weekly_limit"], code),
+        } for code in base_options],
+        transaction_count=transaction_count,
+        base_change_needs_confirm=base_change_needs_confirm,
+    ), 400 if errors else 200
 
 
 @app.route("/dashboard")
@@ -512,25 +818,54 @@ def frameo():
     return render_template("frameo.html", selected_week=selected, **data)
 
 
+def entry_currencies(extra=None):
+    settings = get_settings()
+    codes = [settings["base_currency"], *settings["currencies"]]
+    if extra and extra not in codes:
+        codes.append(extra)
+    return codes
+
+
+@app.route("/rate")
+def rate():
+    """Live conversion preview for the entry forms."""
+    currency = request.args.get("currency", "").upper()
+    base = get_settings()["base_currency"]
+    if not CURRENCY_CODE_RE.match(currency):
+        return {"error": "Unknown currency."}, 400
+    try:
+        value, rate_date = get_exchange_rate(currency, base)
+    except RateUnavailable as exc:
+        return {"error": str(exc)}, 503
+    return {"currency": currency, "base": base, "rate": value, "date": rate_date}
+
+
 @app.route("/tracker", methods=["GET", "POST"])
 def tracker():
+    error, needs_rate = None, False
     if request.method == "POST":
-        now      = datetime.now()
-        date_str = now.strftime("%Y-%m-%d %H:%M:%S")
-        yw       = yearweek_for(now)
-        with get_db() as conn:
-            conn.execute(
-                "INSERT INTO transactions (date,description,category,amount,year_week,username) "
-                "VALUES (?,?,?,?,?,?)",
-                (date_str,
-                 request.form["description"],
-                 request.form["category"],
-                 float(request.form["amount"]),
-                 yw,
-                 g.user["username"])
-            )
-            conn.commit()
-        return redirect(url_for("tracker"))
+        try:
+            fields = amount_fields(request.form, entry_currencies())
+        except EntryError as exc:
+            error, needs_rate = str(exc), exc.needs_rate
+        else:
+            now = datetime.now()
+            with get_db() as conn:
+                conn.execute(
+                    "INSERT INTO transactions (date,description,category,amount,year_week,username,"
+                    "original_amount,original_currency,exchange_rate) VALUES (?,?,?,?,?,?,?,?,?)",
+                    (now.strftime("%Y-%m-%d %H:%M:%S"),
+                     request.form["description"],
+                     request.form["category"],
+                     fields["amount"],
+                     yearweek_for(now),
+                     g.user["username"],
+                     fields["original_amount"],
+                     fields["original_currency"],
+                     fields["exchange_rate"]),
+                )
+                conn.commit()
+            return redirect(url_for("tracker"))
 
     budget_available, days_to_end    = get_weekly_summary()
     last_week_total,  last_week_diff = get_last_week_summary()
@@ -545,12 +880,16 @@ def tracker():
         data             = rows,
         descriptions     = descriptions,
         categories       = get_settings()["categories"],
+        currencies       = entry_currencies(),
         budget_available = budget_available,
         days_to_end      = days_to_end,
         weekly_limit     = get_settings()["weekly_limit"],
         last_week_total  = last_week_total,
         last_week_diff   = last_week_diff,
-    )
+        error            = error,
+        needs_rate       = needs_rate,
+        form             = request.form if error else {},
+    ), 400 if error else 200
 
 
 @app.route("/delete/<int:row_id>")
@@ -564,20 +903,37 @@ def delete(row_id):
 @app.route("/edit/<int:row_id>", methods=["GET", "POST"])
 def edit(row_id):
     with get_db() as conn:
-        if request.method == "POST":
-            conn.execute(
-                "UPDATE transactions SET description=?,category=?,amount=? WHERE id=?",
-                (request.form["description"],
-                 request.form["category"],
-                 float(request.form["amount"]),
-                 row_id)
-            )
-            conn.commit()
+        row = conn.execute("SELECT * FROM transactions WHERE id=?", (row_id,)).fetchone()
+    if row is None:
+        return redirect(url_for("tracker"))
+    row = dict(row)
+    currencies = entry_currencies(row["original_currency"])
+    error, needs_rate = None, False
+    if request.method == "POST":
+        try:
+            fields = amount_fields(request.form, currencies,
+                                   saved_currency=row["original_currency"],
+                                   saved_rate=row["exchange_rate"])
+        except EntryError as exc:
+            error, needs_rate = str(exc), exc.needs_rate
+        else:
+            with get_db() as conn:
+                conn.execute(
+                    "UPDATE transactions SET description=?,category=?,amount=?,"
+                    "original_amount=?,original_currency=?,exchange_rate=? WHERE id=?",
+                    (request.form["description"],
+                     request.form["category"],
+                     fields["amount"],
+                     fields["original_amount"],
+                     fields["original_currency"],
+                     fields["exchange_rate"],
+                     row_id),
+                )
+                conn.commit()
             return redirect(url_for("tracker"))
-        row = dict(conn.execute(
-            "SELECT * FROM transactions WHERE id=?", (row_id,)
-        ).fetchone())
-    return render_template("edit.html", row=row, categories=get_settings()["categories"])
+    return render_template("edit.html", row=row, categories=get_settings()["categories"],
+                           currencies=currencies, error=error, needs_rate=needs_rate,
+                           form=request.form if error else {}), 400 if error else 200
 
 
 # ─────────────────────────────────────────────────────────────────

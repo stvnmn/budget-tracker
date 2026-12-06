@@ -126,3 +126,25 @@
   categoriesLabel.removeAttribute('for');
   manager.hidden = false;
 })();
+
+(() => {
+  const select = document.getElementById('base-currency');
+  if (!select) return;
+  const example = document.getElementById('base-example');
+  const warning = document.getElementById('base-warning');
+  const warningLimit = document.getElementById('base-warning-limit');
+  const confirm = document.getElementById('confirm-base-change');
+
+  function update() {
+    const option = select.selectedOptions[0];
+    example.textContent = option.dataset.example;
+    warningLimit.textContent = option.dataset.limit;
+    const changed = select.value !== select.dataset.saved;
+    warning.hidden = !changed;
+    confirm.required = changed;
+    if (!changed) confirm.checked = false;
+  }
+
+  select.addEventListener('change', update);
+  update();
+})();
