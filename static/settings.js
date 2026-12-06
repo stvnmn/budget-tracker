@@ -148,3 +148,142 @@
   select.addEventListener('change', update);
   update();
 })();
+
+// Other currencies: one removable chip per currency, with checks as you type.
+(() => {
+  const field = document.getElementById('currencies');
+  const manager = document.getElementById('currency-manager');
+  if (!field || !manager) return;
+  const label = document.getElementById('currencies-label');
+  const chips = document.getElementById('currency-chips');
+  const empty = document.getElementById('currency-empty');
+  const input = document.getElementById('currency-new');
+  const addButton = document.getElementById('currency-add');
+  const error = document.getElementById('currency-new-error');
+  const baseSelect = document.getElementById('base-currency');
+
+  // Code -> name, from the list of currencies the app can get rates for.
+  const known = new Map(
+    [...document.querySelectorAll('#currency-options option')].map(option => [option.value, option.label])
+  );
+  let codes = field.value.toUpperCase().split(/[\s,]+/).filter(Boolean)
+    .filter((code, index, all) => all.indexOf(code) === index);
+
+  const base = () => (baseSelect ? baseSelect.value : '');
+  const describe = code => (known.has(code) ? `${code} (${known.get(code)})` : code);
+
+  function showError(message) {
+    error.textContent = message;
+    error.hidden = !message;
+    input.setAttribute('aria-invalid', message ? 'true' : 'false');
+  }
+
+  // Accepts a code ("jpy") or a name ("yen", "Japanese Yen").
+  function resolve(text) {
+    const query = text.trim();
+    if (known.has(query.toUpperCase())) return query.toUpperCase();
+    const lower = query.toLowerCase();
+    const exact = [...known].find(([, name]) => name.toLowerCase() === lower);
+    if (exact) return exact[0];
+    if (lower.length < 3) return null;
+    const partial = [...known].filter(([, name]) => name.toLowerCase().includes(lower));
+    return partial.length === 1 ? partial[0][0] : null;
+  }
+
+  // Returns the code to add, or null after showing why it can't be added.
+  // While typing (final = false), short partial input isn't flagged yet.
+  function check(final) {
+    const text = input.value.trim();
+    if (!text) { showError(''); return null; }
+    const code = resolve(text);
+    if (!code) {
+      if (!final && text.length < 3) { showError(''); return null; }
+      showError(/^[A-Za-z]{3}$/.test(text)
+        ? `${text.toUpperCase()} isn't a currency the app can get exchange rates for. Pick one from the suggestions.`
+        : `"${text}" doesn't match a supported currency. Type a 3-letter code like EUR, or pick from the suggestions.`);
+      return null;
+    }
+    if (code === base()) {
+      showError(`${describe(code)} is your budget currency, so it's always offered.`);
+      return null;
+    }
+    if (codes.includes(code)) {
+      showError(`${describe(code)} is already in the list.`);
+      return null;
+    }
+    showError('');
+    return code;
+  }
+
+  function render() {
+    field.value = codes.join(', ');
+    chips.replaceChildren();
+    empty.hidden = codes.length > 0;
+    codes.forEach((code, index) => {
+      const item = document.createElement('li');
+      item.className = 'currency-chip';
+      const codeLabel = document.createElement('span');
+      codeLabel.className = 'currency-chip-code';
+      codeLabel.textContent = code;
+      item.append(codeLabel);
+      if (known.has(code)) {
+        const name = document.createElement('span');
+        name.className = 'currency-chip-name';
+        name.textContent = known.get(code);
+        item.append(name);
+      }
+      if (code === base()) {
+        item.classList.add('is-base');
+        const note = document.createElement('span');
+        note.className = 'currency-chip-note';
+        note.textContent = 'budget currency';
+        item.append(note);
+      }
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'currency-chip-remove';
+      remove.textContent = '✕';
+      remove.setAttribute('aria-label', `Remove ${describe(code)}`);
+      remove.addEventListener('click', () => {
+        codes.splice(index, 1);
+        render();
+        // Keep focus nearby: the next chip's remove button, else the add box.
+        const buttons = chips.querySelectorAll('.currency-chip-remove');
+        (buttons[index] || buttons[index - 1] || input).focus();
+        check(false);
+      });
+      item.append(remove);
+      chips.append(item);
+    });
+  }
+
+  function add() {
+    const code = check(true);
+    if (!code) { input.focus(); return false; }
+    codes.push(code);
+    input.value = '';
+    render();
+    input.focus();
+    return true;
+  }
+
+  input.addEventListener('input', () => check(false));
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Enter' || event.key === ',') {
+      event.preventDefault();
+      add();
+    }
+  });
+  addButton.addEventListener('click', add);
+  if (baseSelect) baseSelect.addEventListener('change', () => { render(); check(false); });
+
+  // Don't silently drop something typed but not added.
+  field.form.addEventListener('submit', event => {
+    if (input.value.trim() && !add()) event.preventDefault();
+  });
+
+  render();
+  field.hidden = true;
+  label.setAttribute('for', 'currency-new');
+  manager.hidden = false;
+})();

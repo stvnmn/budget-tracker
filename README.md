@@ -42,7 +42,7 @@ The weekly limit applies to all displayed weeks, including historical weeks.
 
 ### Currencies
 
-Settings has a **Budget currency** (default `CAD`) and a list of **Other currencies** (default `USD, JPY, IDR`). Add or remove 3-letter codes in the list. Each code you add is checked against the currencies the rate service supports.
+Settings has a **Budget currency** (default `CAD`) and a list of **Other currencies** (default `USD, JPY, IDR`). Each one shows as its own chip with a remove button. To add one, type a code (`EUR`) or a name (`Euro`) and pick from the suggestions. Unsupported codes, duplicates and your budget currency are flagged as you type, and the server checks the list again when you save.
 
 The budget currency sets how every amount is written: its symbol, where the symbol goes, thousands and decimal separators, and decimal places. For example, CAD shows as `$1,234.56`, IDR as `Rp 1.234.567`, JPY as `¥1,235`, and EUR as `1.234,56 €`. If an amount in another currency uses the same symbol as your budget currency, it gets a distinct one, for example `US$` when your budget is in CAD.
 

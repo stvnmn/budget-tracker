@@ -64,11 +64,30 @@
         </div>
       </div>
       <div class="edit-field">
-        <label class="edit-label" for="currencies">Other currencies</label>
+        <label class="edit-label" for="currencies" id="currencies-label">Other currencies</label>
+        {# Without JavaScript this plain box is used; with it, settings.js swaps in the list below and keeps this box's value up to date. #}
         <input class="edit-input" id="currencies" type="text" name="currencies"
                value="{{ values.currencies }}" placeholder="e.g. USD, JPY, IDR"
                autocapitalize="characters">
-        <p class="settings-help">3-letter codes separated by commas. They appear in the currency list on Data Entry. Amounts are converted at that day's exchange rate when you save.</p>
+        <noscript><p class="settings-help">3-letter codes separated by commas.</p></noscript>
+        <div id="currency-manager" hidden>
+          <ul class="currency-chips" id="currency-chips" aria-labelledby="currencies-label"></ul>
+          <p class="category-empty" id="currency-empty" hidden>None yet. Data Entry only offers your budget currency.</p>
+          <div class="currency-add-row">
+            <input class="edit-input" id="currency-new" type="text" list="currency-options"
+                   placeholder="e.g. EUR or Euro" autocomplete="off"
+                   autocapitalize="characters" spellcheck="false"
+                   aria-label="Add a currency" aria-describedby="currency-new-error">
+            <button type="button" class="category-add currency-add" id="currency-add">＋ Add</button>
+          </div>
+          <datalist id="currency-options">
+            {% for option in base_options %}
+            <option value="{{ option.code }}" label="{{ option.name }}"></option>
+            {% endfor %}
+          </datalist>
+          <p class="settings-errors currency-error" id="currency-new-error" aria-live="polite" hidden></p>
+        </div>
+        <p class="settings-help">These appear in the currency list on Data Entry. Amounts are converted into your budget currency at that day's exchange rate when you save.</p>
       </div>
       <div class="edit-field">
         <span class="edit-label">Accounts</span>
