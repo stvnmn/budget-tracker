@@ -16,8 +16,8 @@
     <form method="POST">
       <div class="edit-field">
         <label class="edit-label" for="weekly-limit">Weekly limit</label>
-        <input class="edit-input" id="weekly-limit" type="number" name="weekly_limit"
-               value="{{ values.weekly_limit }}" min="0.01" step="0.01" required>
+        <input class="edit-input" id="weekly-limit" type="number" inputmode="decimal" name="weekly_limit"
+               value="{{ values.weekly_limit|plain if values.weekly_limit is number else values.weekly_limit }}" min="0.01" step="0.01" required>
       </div>
       <div class="edit-field">
         <label class="edit-label" for="categories" id="categories-label">Categories</label>
@@ -41,10 +41,34 @@
         <noscript><p class="settings-help">Enter one category per line.</p></noscript>
       </div>
       <div class="edit-field">
-        <label class="edit-label" for="currency-symbol">Currency symbol</label>
-        <input class="edit-input" id="currency-symbol" type="text" name="currency_symbol"
-               value="{{ values.currency_symbol }}" maxlength="16" required>
-        <p class="settings-help">Display only; changing this does not convert amounts.</p>
+        <label class="edit-label" for="base-currency">Budget currency</label>
+        <select class="edit-select" id="base-currency" name="base_currency" data-saved="{{ saved_base }}">
+          {% for option in base_options %}
+          <option value="{{ option.code }}" data-example="{{ option.example }}" data-limit="{{ option.limit }}"
+                  {%- if option.code == values.base_currency %} selected{% endif %}>{{ option.code }} — {{ option.name }}</option>
+          {% endfor %}
+        </select>
+        {% set chosen = base_options|selectattr('code', 'equalto', values.base_currency)|first %}
+        <p class="settings-help">Amounts are shown like <strong id="base-example">{{ chosen.example if chosen else '' }}</strong>. Other currencies are converted into this one.</p>
+        <div class="settings-warning" id="base-warning" role="alert" {% if not base_change_needs_confirm %}hidden{% endif %}>
+          <p><strong>Existing amounts won't be converted.</strong>
+            {% if transaction_count %}Your {{ transaction_count }} saved transaction{{ 's' if transaction_count != 1 }} keep their numbers and just change label.{% else %}Saved numbers keep their value and just change label.{% endif %}
+            For example, your weekly limit of {{ (base_options|selectattr('code', 'equalto', saved_base)|first).limit }}
+            would become <span id="base-warning-limit">{{ chosen.limit if chosen else '' }}</span>.
+            Transactions entered in other currencies keep the rate they were converted at.</p>
+          <label class="settings-confirm">
+            <input type="checkbox" id="confirm-base-change" name="confirm_base_change" value="1"
+                   {% if base_change_needs_confirm %}required{% endif %}>
+            I understand. Change the budget currency without converting anything.
+          </label>
+        </div>
+      </div>
+      <div class="edit-field">
+        <label class="edit-label" for="currencies">Other currencies</label>
+        <input class="edit-input" id="currencies" type="text" name="currencies"
+               value="{{ values.currencies }}" placeholder="e.g. USD, JPY, IDR"
+               autocapitalize="characters">
+        <p class="settings-help">3-letter codes separated by commas. They appear in the currency list on Data Entry. Amounts are converted at that day's exchange rate when you save.</p>
       </div>
       <div class="edit-actions">
         <button type="submit" class="btn-save">Save Settings</button>
