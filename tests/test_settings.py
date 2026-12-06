@@ -153,7 +153,7 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(budget.get_settings(), {
                 "weekly_limit": 500, "categories": ["Food", "Groceries"],
                 "base_currency": "CAD",
-                "currencies": ["USD", "JPY", "IDR"],
+                "currencies": ["USD", "JPY", "IDR"], "allow_registration": True,
             })
 
     def test_existing_database_is_migrated_without_losing_transactions(self):

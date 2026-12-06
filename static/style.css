@@ -1116,3 +1116,8 @@ tbody tr.over-limit:hover { background: #fee8e8; }
 @media (max-width: 720px) and (prefers-color-scheme: dark) {
   .top-nav { background: #0d1117; }
 }
+
+.settings-toggle { display: flex; gap: 10px; align-items: center; font-weight: 600; cursor: pointer; }
+.settings-toggle input { width: 18px; height: 18px; accent-color: var(--amber); }
+.settings-section { margin-top: 28px; padding-top: 22px; border-top: 1px solid var(--border); }
+.settings-download { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
