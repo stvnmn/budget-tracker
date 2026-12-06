@@ -147,9 +147,12 @@
               <td data-label="Actions">
                 <div class="transaction-actions">
                   <a class="btn-edit" href="{{ url_for('edit', row_id=row['id']) }}">✎ Edit</a>
-                  <a class="btn-delete"
-                     href="{{ url_for('delete', row_id=row['id']) }}"
-                     onclick="return confirm('Delete &quot;{{ row['description'] }}&quot;?')">✕ Del</a>
+                  {# The description stays in a data attribute: it is shown as text, never run as code. #}
+                  <form class="delete-form" method="POST" action="{{ url_for('delete', row_id=row['id']) }}"
+                        data-confirm="Delete &quot;{{ row['description'] }}&quot;?"
+                        onsubmit="return confirm(this.dataset.confirm)">
+                    <button type="submit" class="btn-delete">✕ Del</button>
+                  </form>
                 </div>
               </td>
             </tr>

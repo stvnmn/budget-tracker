@@ -703,7 +703,13 @@ tbody tr.over-limit:hover { background: #fee8e8; }
   background: #fee2e2;
   color: #991b1b;
   transition: background .12s;
+  border: 0;
+  font-family: inherit;
+  line-height: inherit;
+  cursor: pointer;
 }
+
+.delete-form { display: contents; }
 
 .btn-delete:hover { background: #fecaca; }
 

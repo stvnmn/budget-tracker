@@ -892,7 +892,7 @@ def tracker():
     ), 400 if error else 200
 
 
-@app.route("/delete/<int:row_id>")
+@app.route("/delete/<int:row_id>", methods=["POST"])
 def delete(row_id):
     with get_db() as conn:
         conn.execute("DELETE FROM transactions WHERE id=?", (row_id,))
